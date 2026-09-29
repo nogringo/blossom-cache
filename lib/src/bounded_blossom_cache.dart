@@ -8,9 +8,9 @@ import 'sha256_hex.dart';
 /// A [BlossomCache] that caps the total stored size and evicts blobs in LRU
 /// order (`lastAccessedAt` ascending) when a `put` would exceed [maxSize].
 ///
-/// Blobs flagged as [BlobDescriptor.pinned] are skipped during eviction. If
-/// the cache cannot make enough room (single blob too large, or every
-/// non-pinned blob put together still isn't enough), `put` throws
+/// Blobs pinned by any holder ([BlobDescriptor.pinned]) are skipped during
+/// eviction. If the cache cannot make enough room (single blob too large, or
+/// every non-pinned blob put together still isn't enough), `put` throws
 /// [BlossomCacheOverflowException] and the cache is left unchanged.
 ///
 /// Not concurrency-safe: it is assumed that calls into the same instance are
@@ -36,7 +36,7 @@ class BoundedBlossomCache implements BlossomCache {
     Uint8List bytes, {
     String? sha256,
     String? type,
-    bool pinned = false,
+    String? pinBy,
   }) async {
     if (bytes.length > maxSize) {
       throw BlossomCacheOverflowException(
@@ -73,7 +73,7 @@ class BoundedBlossomCache implements BlossomCache {
       }
     }
 
-    return inner.put(bytes, sha256: key, type: type, pinned: pinned);
+    return inner.put(bytes, sha256: key, type: type, pinBy: pinBy);
   }
 
   @override
@@ -86,10 +86,15 @@ class BoundedBlossomCache implements BlossomCache {
   Future<bool> delete(String sha256) => inner.delete(sha256);
 
   @override
-  Future<bool> pin(String sha256) => inner.pin(sha256);
+  Future<bool> pin(String sha256, {String by = BlossomCache.defaultHolder}) =>
+      inner.pin(sha256, by: by);
 
   @override
-  Future<bool> unpin(String sha256) => inner.unpin(sha256);
+  Future<bool> unpin(String sha256, {String by = BlossomCache.defaultHolder}) =>
+      inner.unpin(sha256, by: by);
+
+  @override
+  Future<int> unpinAll(String by) => inner.unpinAll(by);
 
   @override
   Future<List<BlobDescriptor>> list() => inner.list();

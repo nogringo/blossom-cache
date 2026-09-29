@@ -1,3 +1,25 @@
+## 0.5.0
+
+- Pins are now held per holder. `pin(sha256, by: holder)` and
+  `unpin(sha256, by: holder)` add or release one holder's pin, and a blob
+  stays protected from eviction until every holder has released it. `by`
+  defaults to `BlossomCache.defaultHolder`, so `pin(sha)` and `unpin(sha)`
+  keep working for single-consumer apps.
+- Add `BlossomCache.unpinAll(holder)` to release every pin a holder has, e.g.
+  on per-account logout. Returns the number of blobs that lost a pin.
+- Add `BlobDescriptor.pinnedBy`. `BlobDescriptor.pinned` is now a getter,
+  `true` when `pinnedBy` is not empty.
+- Re-putting an existing blob now keeps its pins instead of resetting them.
+- **Breaking:** `put(pinned: true)` is replaced by `put(pinBy: holder)`.
+  Migration: `put(bytes, pinned: true)` → `put(bytes, pinBy:
+  BlossomCache.defaultHolder)`.
+- **Breaking:** the `BlobDescriptor` constructor takes `pinnedBy:` instead of
+  `pinned:`.
+- **Breaking (implementers only):** custom `BlossomCache` implementations
+  must accept `by` in `pin`/`unpin` and provide `unpinAll`.
+- Blobs pinned by earlier versions are read as pinned by
+  `BlossomCache.defaultHolder`. No schema change, nothing is dropped.
+
 ## 0.4.0
 
 - Add `BlossomCache.clearAllLocalData()`, which wipes every blob and its

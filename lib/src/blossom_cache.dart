@@ -12,21 +12,24 @@ import 'blob_descriptor.dart';
 /// All operations are asynchronous so the same interface fits sync and async
 /// backends uniformly.
 abstract class BlossomCache {
+  /// Holder used by [pin] and [unpin] when the caller does not name one.
+  static const defaultHolder = 'default';
+
   /// Stores [bytes] and returns the descriptor.
   ///
   /// If [sha256] is `null` the cache computes it from [bytes]; otherwise the
   /// supplied value is used as-is and is not verified.
   ///
   /// Putting the same key twice overwrites the previous bytes and refreshes
-  /// the descriptor's [BlobDescriptor.uploadedAt].
+  /// the descriptor's [BlobDescriptor.uploadedAt]. Existing pins are kept.
   ///
-  /// When [pinned] is `true`, the blob is excluded from automatic eviction
-  /// (e.g. by [BoundedBlossomCache]). Manual [delete] still removes it.
+  /// When [pinBy] is set, the blob is pinned on behalf of that holder, as if
+  /// [pin] had been called with it.
   Future<BlobDescriptor> put(
     Uint8List bytes, {
     String? sha256,
     String? type,
-    bool pinned = false,
+    String? pinBy,
   });
 
   /// Returns the bytes for [sha256], or `null` if absent.
@@ -41,17 +44,22 @@ abstract class BlossomCache {
   Future<BlobDescriptor?> head(String sha256);
 
   /// Removes the blob with [sha256]. Returns `true` if it existed. Manual
-  /// deletion ignores [BlobDescriptor.pinned].
+  /// deletion ignores pins, whoever holds them.
   Future<bool> delete(String sha256);
 
-  /// Marks the blob as pinned so automatic eviction will skip it. Returns
-  /// `true` if the state actually changed, `false` if the blob was already
-  /// pinned or does not exist.
-  Future<bool> pin(String sha256);
+  /// Pins the blob on behalf of [by]. Automatic eviction skips a blob while
+  /// at least one holder pins it. Returns `true` if [by] was added, `false`
+  /// if it already held a pin or the blob does not exist.
+  Future<bool> pin(String sha256, {String by = defaultHolder});
 
-  /// Clears the pinned flag on the blob. Returns `true` if the state actually
-  /// changed, `false` if the blob was not pinned or does not exist.
-  Future<bool> unpin(String sha256);
+  /// Releases the pin held by [by]. The blob stays pinned if other holders
+  /// remain. Returns `true` if [by] was removed, `false` if it held no pin or
+  /// the blob does not exist.
+  Future<bool> unpin(String sha256, {String by = defaultHolder});
+
+  /// Releases every pin held by [by], e.g. when an account logs out. Returns
+  /// the number of blobs that lost a pin.
+  Future<int> unpinAll(String by);
 
   /// Lists every blob descriptor currently held by the cache.
   Future<List<BlobDescriptor>> list();

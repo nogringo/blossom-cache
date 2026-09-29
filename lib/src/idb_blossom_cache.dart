@@ -103,18 +103,10 @@ class IdbBlossomCache implements BlossomCache {
     Uint8List bytes, {
     String? sha256,
     String? type,
-    bool pinned = false,
+    String? pinBy,
   }) async {
     final key = sha256 ?? sha256Hex(bytes);
     final now = DateTime.now().toUtc();
-    final descriptor = BlobDescriptor(
-      sha256: key,
-      size: bytes.length,
-      type: type,
-      uploadedAt: now,
-      lastAccessedAt: now,
-      pinned: pinned,
-    );
 
     final txn = _required.transactionList([
       _metaStore,
@@ -125,12 +117,24 @@ class IdbBlossomCache implements BlossomCache {
     // have fewer chunks, so stale ones past the new count would otherwise
     // linger.
     final previousMeta = await txn.objectStore(_metaStore).getObject(key);
+    final holders = <String>{};
     if (previousMeta is Map) {
+      holders.addAll(_holdersOf(previousMeta));
       final previousSize = previousMeta['size'] as int? ?? 0;
       for (var i = 0; i < _chunkCountFor(previousSize); i++) {
         await txn.objectStore(_blobStore).delete(_chunkKey(key, i));
       }
     }
+    if (pinBy != null) holders.add(pinBy);
+
+    final descriptor = BlobDescriptor(
+      sha256: key,
+      size: bytes.length,
+      type: type,
+      uploadedAt: now,
+      lastAccessedAt: now,
+      pinnedBy: holders,
+    );
 
     await txn.objectStore(_metaStore).put(_toMap(descriptor), key);
     final chunkCount = _chunkCountFor(bytes.length);
@@ -219,27 +223,46 @@ class IdbBlossomCache implements BlossomCache {
   }
 
   @override
-  Future<bool> pin(String sha256) => _setPinned(sha256, true);
+  Future<bool> pin(String sha256, {String by = BlossomCache.defaultHolder}) =>
+      _updateHolders(sha256, (holders) => holders.add(by));
 
   @override
-  Future<bool> unpin(String sha256) => _setPinned(sha256, false);
+  Future<bool> unpin(String sha256, {String by = BlossomCache.defaultHolder}) =>
+      _updateHolders(sha256, (holders) => holders.remove(by));
 
-  Future<bool> _setPinned(String sha256, bool value) async {
+  Future<bool> _updateHolders(
+    String sha256,
+    bool Function(Set<String> holders) change,
+  ) async {
     final txn = _required.transaction(_metaStore, idbModeReadWrite);
     final raw = await txn.objectStore(_metaStore).getObject(sha256);
     if (raw is! Map) {
       await txn.completed;
       return false;
     }
-    final current = raw['pinned'] == true;
-    if (current == value) {
+    final holders = _holdersOf(raw);
+    if (!change(holders)) {
       await txn.completed;
       return false;
     }
-    final updated = Map<String, Object?>.from(raw)..['pinned'] = value;
-    await txn.objectStore(_metaStore).put(updated, sha256);
+    await txn.objectStore(_metaStore).put(_withHolders(raw, holders), sha256);
     await txn.completed;
     return true;
+  }
+
+  @override
+  Future<int> unpinAll(String by) async {
+    final txn = _required.transaction(_metaStore, idbModeReadWrite);
+    final store = txn.objectStore(_metaStore);
+    var released = 0;
+    for (final raw in (await store.getAll()).whereType<Map>()) {
+      final holders = _holdersOf(raw);
+      if (!holders.remove(by)) continue;
+      await store.put(_withHolders(raw, holders), raw['sha256'] as String);
+      released++;
+    }
+    await txn.completed;
+    return released;
   }
 
   @override
@@ -270,8 +293,20 @@ class IdbBlossomCache implements BlossomCache {
     'type': d.type,
     'uploadedAt': d.uploadedAt.millisecondsSinceEpoch,
     'lastAccessedAt': d.lastAccessedAt.millisecondsSinceEpoch,
-    'pinned': d.pinned,
+    'pinnedBy': d.pinnedBy.toList(),
   };
+
+  // Records written before 0.5.0 carry a `pinned` bool instead of holders.
+  static Set<String> _holdersOf(Map raw) {
+    final holders = raw['pinnedBy'];
+    if (holders is List) return holders.cast<String>().toSet();
+    return {if (raw['pinned'] == true) BlossomCache.defaultHolder};
+  }
+
+  static Map<String, Object?> _withHolders(Map raw, Set<String> holders) =>
+      Map<String, Object?>.from(raw)
+        ..remove('pinned')
+        ..['pinnedBy'] = holders.toList();
 
   static BlobDescriptor _fromMap(Map<String, Object?> m) => BlobDescriptor(
     sha256: m['sha256'] as String,
@@ -287,6 +322,6 @@ class IdbBlossomCache implements BlossomCache {
             isUtc: true,
           )
         : null,
-    pinned: m['pinned'] as bool? ?? false,
+    pinnedBy: _holdersOf(m),
   );
 }

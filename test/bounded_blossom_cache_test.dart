@@ -70,7 +70,11 @@ void main() {
 
     test('pinned blobs are not evicted', () async {
       final cache = await _open(100);
-      await cache.put(_bytes(40), sha256: _shaA, pinned: true);
+      await cache.put(
+        _bytes(40),
+        sha256: _shaA,
+        pinBy: BlossomCache.defaultHolder,
+      );
       await Future.delayed(const Duration(milliseconds: 5));
       await cache.put(_bytes(40), sha256: _shaB);
       await Future.delayed(const Duration(milliseconds: 5));
@@ -93,8 +97,16 @@ void main() {
 
     test('throws when all remaining blobs are pinned and cannot fit', () async {
       final cache = await _open(100);
-      await cache.put(_bytes(40), sha256: _shaA, pinned: true);
-      await cache.put(_bytes(40), sha256: _shaB, pinned: true);
+      await cache.put(
+        _bytes(40),
+        sha256: _shaA,
+        pinBy: BlossomCache.defaultHolder,
+      );
+      await cache.put(
+        _bytes(40),
+        sha256: _shaB,
+        pinBy: BlossomCache.defaultHolder,
+      );
 
       await expectLater(
         cache.put(_bytes(40), sha256: _shaC),

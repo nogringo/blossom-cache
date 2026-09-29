@@ -48,6 +48,8 @@ await cache.delete(sha);              // bool, manual delete
 
 await cache.pin(sha);                 // protect from future auto-eviction
 await cache.unpin(sha);
+await cache.pin(sha, by: 'chat');     // pin on behalf of a holder
+await cache.unpinAll('chat');         // release every pin that holder has
 
 await cache.clearAllLocalData();      // wipe everything, pinned included
 ```
@@ -81,19 +83,42 @@ or every remaining blob is pinned), `put` throws
 
 ## Pinning
 
-Each blob has a `pinned` flag. `BoundedBlossomCache` will not auto-evict
-pinned blobs. Manual `delete` ignores the flag and always removes the blob.
+A blob can be pinned by several holders. `BoundedBlossomCache` will not
+auto-evict a blob while at least one holder pins it. Manual `delete` ignores
+pins and always removes the blob.
+
+A holder is any string you choose: a feature name, an account pubkey, etc.
+`pin` and `unpin` use `BlossomCache.defaultHolder` when none is given, which
+is enough for a single consumer.
 
 ```dart
 // Avatar, evictable
 await cache.put(avatarBytes, type: 'image/png');
 
-// Important file, never auto-evicted
-await cache.put(fileBytes, type: 'application/pdf', pinned: true);
+// Important file, never auto-evicted while 'chat' holds it
+await cache.put(fileBytes, type: 'application/pdf', pinBy: 'chat');
+
+// Another feature needs it too
+await cache.pin(fileSha, by: 'drafts');
+
+// 'chat' lets go, the blob stays pinned by 'drafts'
+await cache.unpin(fileSha, by: 'chat');
 ```
+
+Holders make per-account logout possible without touching other accounts:
+
+```dart
+Future<void> logout(String pubkey) async {
+  await cache.unpinAll(pubkey); // blobs no one else pins become evictable
+}
+```
+
+Re-putting a blob keeps its existing holders. `BlobDescriptor.pinnedBy` lists
+them and `BlobDescriptor.pinned` is `true` when that set is not empty.
 
 ## Custom backends
 
 `BlossomCache` is an abstract class. Implement it against any storage you like
 (disk, OPFS, S3, ...). The interface is intentionally small: `put`, `get`,
-`head`, `delete`, `pin`, `unpin`, `list`, `clearAllLocalData`.
+`head`, `delete`, `pin`, `unpin`, `unpinAll`, `list`,
+`clearAllLocalData`.

@@ -118,9 +118,80 @@ void main() {
       await cache.close();
     });
 
+    test('blob stays pinned until every holder releases it', () async {
+      final cache = await _open();
+      await cache.put(_bytes([1]), sha256: _sha1, pinBy: 'chat');
+
+      expect(await cache.pin(_sha1, by: 'profile'), isTrue);
+      expect(await cache.pin(_sha1, by: 'chat'), isFalse, reason: 'held');
+      expect((await cache.head(_sha1))!.pinnedBy, {'chat', 'profile'});
+
+      expect(await cache.unpin(_sha1, by: 'chat'), isTrue);
+      expect((await cache.head(_sha1))!.pinned, isTrue);
+      expect(await cache.unpin(_sha1, by: 'chat'), isFalse, reason: 'gone');
+
+      expect(await cache.unpin(_sha1, by: 'profile'), isTrue);
+      expect((await cache.head(_sha1))!.pinned, isFalse);
+      await cache.close();
+    });
+
+    test('unpinAll releases only that holder and counts blobs', () async {
+      final cache = await _open();
+      await cache.put(_bytes([1]), sha256: _sha1, pinBy: 'alice');
+      await cache.pin(_sha1, by: 'bob');
+      await cache.put(_bytes([2]), sha256: _sha2, pinBy: 'alice');
+
+      expect(await cache.unpinAll('alice'), 2);
+      expect((await cache.head(_sha1))!.pinnedBy, {'bob'});
+      expect((await cache.head(_sha2))!.pinned, isFalse);
+      expect(await cache.unpinAll('alice'), 0);
+      await cache.close();
+    });
+
+    test('put keeps existing holders and adds pinBy', () async {
+      final cache = await _open();
+      await cache.put(_bytes([1]), sha256: _sha1, pinBy: 'chat');
+      await cache.put(_bytes([1, 2]), sha256: _sha1);
+      expect((await cache.head(_sha1))!.pinnedBy, {'chat'});
+
+      await cache.put(_bytes([1, 2]), sha256: _sha1, pinBy: 'profile');
+      expect((await cache.head(_sha1))!.pinnedBy, {'chat', 'profile'});
+      await cache.close();
+    });
+
+    test('reads a legacy pinned flag as the default holder', () async {
+      final factory = newIdbFactoryMemory();
+      var cache = await IdbBlossomCache.open(factory: factory);
+      await cache.put(_bytes([1]), sha256: _sha1);
+      await cache.close();
+
+      final db = await factory.open('blossom_cache');
+      final txn = db.transaction('blossom_meta', idbModeReadWrite);
+      final store = txn.objectStore('blossom_meta');
+      final raw = Map<String, Object?>.from(
+        await store.getObject(_sha1) as Map,
+      );
+      raw
+        ..remove('pinnedBy')
+        ..['pinned'] = true;
+      await store.put(raw, _sha1);
+      await txn.completed;
+      db.close();
+
+      cache = await IdbBlossomCache.open(factory: factory);
+      expect((await cache.head(_sha1))!.pinnedBy, {BlossomCache.defaultHolder});
+      expect(await cache.unpin(_sha1), isTrue);
+      expect((await cache.head(_sha1))!.pinned, isFalse);
+      await cache.close();
+    });
+
     test('delete ignores pinned flag (manual delete works)', () async {
       final cache = await _open();
-      await cache.put(_bytes([1]), sha256: _sha1, pinned: true);
+      await cache.put(
+        _bytes([1]),
+        sha256: _sha1,
+        pinBy: BlossomCache.defaultHolder,
+      );
       expect(await cache.delete(_sha1), isTrue);
       expect(await cache.head(_sha1), isNull);
       await cache.close();
@@ -152,7 +223,11 @@ void main() {
 
     test('clearAllLocalData removes everything, pinned included', () async {
       final cache = await _open();
-      await cache.put(_bytes([1, 2, 3]), sha256: _sha1, pinned: true);
+      await cache.put(
+        _bytes([1, 2, 3]),
+        sha256: _sha1,
+        pinBy: BlossomCache.defaultHolder,
+      );
       await cache.put(_bytes([4, 5]), sha256: _sha2);
 
       await cache.clearAllLocalData();

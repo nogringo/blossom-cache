@@ -20,9 +20,12 @@ class BlobDescriptor {
   /// [BlossomCache.head], [BlossomCache.pin], or [BlossomCache.unpin].
   final DateTime lastAccessedAt;
 
+  /// Holders currently pinning this blob. Unmodifiable.
+  final Set<String> pinnedBy;
+
   /// When `true`, automatic eviction (e.g. by [BoundedBlossomCache]) must
   /// skip this blob. Manual [BlossomCache.delete] still works regardless.
-  final bool pinned;
+  bool get pinned => pinnedBy.isNotEmpty;
 
   BlobDescriptor({
     required this.sha256,
@@ -30,8 +33,9 @@ class BlobDescriptor {
     required this.uploadedAt,
     DateTime? lastAccessedAt,
     this.type,
-    this.pinned = false,
-  }) : lastAccessedAt = lastAccessedAt ?? uploadedAt;
+    Set<String> pinnedBy = const {},
+  }) : lastAccessedAt = lastAccessedAt ?? uploadedAt,
+       pinnedBy = Set.unmodifiable(pinnedBy);
 
   /// JSON shape compatible with Blossom protocol responses. The `accessed`
   /// field is a local extension and not part of the standard Blossom spec.
@@ -53,13 +57,20 @@ class BlobDescriptor {
           type == other.type &&
           uploadedAt == other.uploadedAt &&
           lastAccessedAt == other.lastAccessedAt &&
-          pinned == other.pinned;
+          pinnedBy.length == other.pinnedBy.length &&
+          pinnedBy.containsAll(other.pinnedBy);
 
   @override
-  int get hashCode =>
-      Object.hash(sha256, size, type, uploadedAt, lastAccessedAt, pinned);
+  int get hashCode => Object.hash(
+    sha256,
+    size,
+    type,
+    uploadedAt,
+    lastAccessedAt,
+    Object.hashAllUnordered(pinnedBy),
+  );
 
   @override
   String toString() =>
-      'BlobDescriptor(sha256: $sha256, size: $size, type: $type, pinned: $pinned)';
+      'BlobDescriptor(sha256: $sha256, size: $size, type: $type, pinnedBy: $pinnedBy)';
 }
