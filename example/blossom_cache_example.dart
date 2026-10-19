@@ -4,7 +4,9 @@ import 'package:blossom_cache/blossom_cache.dart';
 import 'package:idb_shim/idb_client_memory.dart';
 
 // On web, use `idbFactoryBrowser` from `package:idb_shim/idb_browser.dart`.
-// On native/server, use `idbFactorySembastIo` from `package:idb_shim/idb_io.dart`.
+// On native/server, use `idbFactorySembastIo` from `package:idb_shim/idb_io.dart`,
+// or `FileBlossomCache` from `package:blossom_cache/blossom_cache_io.dart`
+// when the cache may grow past ~100 MB.
 // In tests or for an ephemeral cache, use `newIdbFactoryMemory()`.
 
 Future<void> main() async {

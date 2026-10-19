@@ -4,10 +4,15 @@ import 'package:idb_shim/idb.dart';
 
 import 'blob_descriptor.dart';
 import 'blossom_cache.dart';
+import 'descriptor_record.dart';
 import 'sha256_hex.dart';
 
 /// A [BlossomCache] backed by [idb_shim], so the same code runs on web
 /// (real IndexedDB), native/server (sembast), or pure in-memory (tests).
+///
+/// sembast loads the whole database in memory on open. For native caches
+/// past ~100 MB, use `FileBlossomCache` from
+/// `package:blossom_cache/blossom_cache_io.dart`.
 ///
 /// The caller provides an [IdbFactory] for their platform:
 ///
@@ -119,7 +124,7 @@ class IdbBlossomCache implements BlossomCache {
     final previousMeta = await txn.objectStore(_metaStore).getObject(key);
     final holders = <String>{};
     if (previousMeta is Map) {
-      holders.addAll(_holdersOf(previousMeta));
+      holders.addAll(holdersOf(previousMeta));
       final previousSize = previousMeta['size'] as int? ?? 0;
       for (var i = 0; i < _chunkCountFor(previousSize); i++) {
         await txn.objectStore(_blobStore).delete(_chunkKey(key, i));
@@ -136,7 +141,7 @@ class IdbBlossomCache implements BlossomCache {
       pinnedBy: holders,
     );
 
-    await txn.objectStore(_metaStore).put(_toMap(descriptor), key);
+    await txn.objectStore(_metaStore).put(descriptorToRecord(descriptor), key);
     final chunkCount = _chunkCountFor(bytes.length);
     for (var i = 0; i < chunkCount; i++) {
       final start = i * chunkSize;
@@ -199,7 +204,7 @@ class IdbBlossomCache implements BlossomCache {
     final raw = await txn.objectStore(_metaStore).getObject(sha256);
     await txn.completed;
     if (raw is! Map) return null;
-    return _fromMap(Map<String, Object?>.from(raw));
+    return descriptorFromRecord(raw);
   }
 
   @override
@@ -240,12 +245,12 @@ class IdbBlossomCache implements BlossomCache {
       await txn.completed;
       return false;
     }
-    final holders = _holdersOf(raw);
+    final holders = holdersOf(raw);
     if (!change(holders)) {
       await txn.completed;
       return false;
     }
-    await txn.objectStore(_metaStore).put(_withHolders(raw, holders), sha256);
+    await txn.objectStore(_metaStore).put(withHolders(raw, holders), sha256);
     await txn.completed;
     return true;
   }
@@ -256,9 +261,9 @@ class IdbBlossomCache implements BlossomCache {
     final store = txn.objectStore(_metaStore);
     var released = 0;
     for (final raw in (await store.getAll()).whereType<Map>()) {
-      final holders = _holdersOf(raw);
+      final holders = holdersOf(raw);
       if (!holders.remove(by)) continue;
-      await store.put(_withHolders(raw, holders), raw['sha256'] as String);
+      await store.put(withHolders(raw, holders), raw['sha256'] as String);
       released++;
     }
     await txn.completed;
@@ -272,7 +277,7 @@ class IdbBlossomCache implements BlossomCache {
     await txn.completed;
     return all
         .whereType<Map>()
-        .map((m) => _fromMap(Map<String, Object?>.from(m)))
+        .map(descriptorFromRecord)
         .toList(growable: false);
   }
 
@@ -286,42 +291,4 @@ class IdbBlossomCache implements BlossomCache {
     await txn.objectStore(_blobStore).clear();
     await txn.completed;
   }
-
-  static Map<String, Object?> _toMap(BlobDescriptor d) => {
-    'sha256': d.sha256,
-    'size': d.size,
-    'type': d.type,
-    'uploadedAt': d.uploadedAt.millisecondsSinceEpoch,
-    'lastAccessedAt': d.lastAccessedAt.millisecondsSinceEpoch,
-    'pinnedBy': d.pinnedBy.toList(),
-  };
-
-  // Records written before 0.5.0 carry a `pinned` bool instead of holders.
-  static Set<String> _holdersOf(Map raw) {
-    final holders = raw['pinnedBy'];
-    if (holders is List) return holders.cast<String>().toSet();
-    return {if (raw['pinned'] == true) BlossomCache.defaultHolder};
-  }
-
-  static Map<String, Object?> _withHolders(Map raw, Set<String> holders) =>
-      Map<String, Object?>.from(raw)
-        ..remove('pinned')
-        ..['pinnedBy'] = holders.toList();
-
-  static BlobDescriptor _fromMap(Map<String, Object?> m) => BlobDescriptor(
-    sha256: m['sha256'] as String,
-    size: m['size'] as int,
-    type: m['type'] as String?,
-    uploadedAt: DateTime.fromMillisecondsSinceEpoch(
-      m['uploadedAt'] as int,
-      isUtc: true,
-    ),
-    lastAccessedAt: m['lastAccessedAt'] is int
-        ? DateTime.fromMillisecondsSinceEpoch(
-            m['lastAccessedAt'] as int,
-            isUtc: true,
-          )
-        : null,
-    pinnedBy: _holdersOf(m),
-  );
 }

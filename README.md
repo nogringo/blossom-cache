@@ -22,7 +22,8 @@ import 'package:blossom_cache/blossom_cache.dart';
 import 'package:idb_shim/idb_browser.dart';
 final cache = await IdbBlossomCache.open(factory: idbFactoryBrowser);
 
-// Native / server (persistent on disk via sembast)
+// Native / server, small caches (sembast, loaded in memory on open).
+// For large caches, see FileBlossomCache below.
 import 'package:idb_shim/idb_io.dart';
 final cache = await IdbBlossomCache.open(factory: idbFactorySembastIo);
 
@@ -63,6 +64,35 @@ Future<void> logout() async {
   // ... then the rest of your session cleanup
 }
 ```
+
+## Large caches on native (FileBlossomCache)
+
+`idbFactorySembastIo` keeps the whole database in memory, so it suits caches
+up to about 100 MB (sembast's own recommendation). For anything bigger, such
+as an image library of several GB, use `FileBlossomCache` from
+`package:blossom_cache/blossom_cache_io.dart`. It stores each blob as its own
+file and keeps only the metadata in sembast, so memory use stays flat whatever
+the size of the cache.
+
+```dart
+import 'package:blossom_cache/blossom_cache_io.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+final support = await getApplicationSupportDirectory();
+final cache = await FileBlossomCache.open(
+  path: p.join(support.path, 'blossom_cache'),
+);
+```
+
+Give it a directory of its own. Prefer Application Support over Caches: the
+system may empty Caches to free space, pinned blobs included. Keys become file
+names, so `put` only accepts a lowercase hex sha256, which is what Blossom
+uses anyway.
+
+`FileBlossomCache` needs `dart:io` and is not available on web. It lives in
+its own library so that `package:blossom_cache/blossom_cache.dart` keeps
+working everywhere.
 
 ## Bounded cache (LRU eviction)
 
@@ -119,6 +149,6 @@ them and `BlobDescriptor.pinned` is `true` when that set is not empty.
 ## Custom backends
 
 `BlossomCache` is an abstract class. Implement it against any storage you like
-(disk, OPFS, S3, ...). The interface is intentionally small: `put`, `get`,
+(OPFS, S3, ...). The interface is intentionally small: `put`, `get`,
 `head`, `delete`, `pin`, `unpin`, `unpinAll`, `list`,
 `clearAllLocalData`.

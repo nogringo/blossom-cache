@@ -1,3 +1,14 @@
+## 0.5.1
+
+- Add `FileBlossomCache`, a disk-backed cache for native and server, in the
+  new `package:blossom_cache/blossom_cache_io.dart` library. Each blob is its
+  own file named by its sha256, and only the metadata lives in a sembast
+  database, so caches of several GB no longer have to fit in memory.
+- `FileBlossomCache.put` rejects a `sha256` that is not 64 lowercase hex
+  characters, since it becomes a file name.
+- Add `path: ^1.9.0` and `sembast: ^3.9.0` dependencies. Both were already
+  pulled in through `idb_shim`.
+
 ## 0.5.0
 
 - Pins are now held per holder. `pin(sha256, by: holder)` and
