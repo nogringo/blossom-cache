@@ -119,6 +119,24 @@ void main() {
       expect(await cache.head(_shaC), isNull);
     });
 
+    test('a put that cannot fit evicts nothing', () async {
+      final cache = await _open(100);
+      await cache.put(
+        _bytes(40),
+        sha256: _shaA,
+        pinBy: BlossomCache.defaultHolder,
+      );
+      await cache.put(_bytes(30), sha256: _shaB);
+
+      // Must free 40, only B (30 B) is evictable.
+      await expectLater(
+        cache.put(_bytes(70), sha256: _shaC),
+        throwsA(isA<BlossomCacheOverflowException>()),
+      );
+
+      expect((await cache.list()).map((d) => d.sha256).toSet(), {_shaA, _shaB});
+    });
+
     test('re-put same key uses delta size (no spurious eviction)', () async {
       final cache = await _open(100);
       await cache.put(_bytes(40), sha256: _shaA);

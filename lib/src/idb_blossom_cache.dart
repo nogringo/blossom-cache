@@ -84,8 +84,13 @@ class IdbBlossomCache implements BlossomCache {
     return cache;
   }
 
-  int _chunkCountFor(int size) =>
-      size == 0 ? 0 : (size + chunkSize - 1) ~/ chunkSize;
+  // The chunk size a blob was written with, which may differ from the current
+  // one. Records written before 0.5.2 do not store it.
+  int _chunkCountOf(Map meta) {
+    final size = meta['size'] as int? ?? 0;
+    final stride = meta['chunkSize'] as int? ?? chunkSize;
+    return size == 0 ? 0 : (size + stride - 1) ~/ stride;
+  }
 
   String _chunkKey(String sha256, int index) => '$sha256#$index';
 
@@ -125,8 +130,7 @@ class IdbBlossomCache implements BlossomCache {
     final holders = <String>{};
     if (previousMeta is Map) {
       holders.addAll(holdersOf(previousMeta));
-      final previousSize = previousMeta['size'] as int? ?? 0;
-      for (var i = 0; i < _chunkCountFor(previousSize); i++) {
+      for (var i = 0; i < _chunkCountOf(previousMeta); i++) {
         await txn.objectStore(_blobStore).delete(_chunkKey(key, i));
       }
     }
@@ -141,9 +145,9 @@ class IdbBlossomCache implements BlossomCache {
       pinnedBy: holders,
     );
 
-    await txn.objectStore(_metaStore).put(descriptorToRecord(descriptor), key);
-    final chunkCount = _chunkCountFor(bytes.length);
-    for (var i = 0; i < chunkCount; i++) {
+    final record = {...descriptorToRecord(descriptor), 'chunkSize': chunkSize};
+    await txn.objectStore(_metaStore).put(record, key);
+    for (var i = 0; i < _chunkCountOf(record); i++) {
       final start = i * chunkSize;
       final end = start + chunkSize > bytes.length
           ? bytes.length
@@ -170,10 +174,9 @@ class IdbBlossomCache implements BlossomCache {
     }
 
     final size = metaRaw['size'] as int? ?? 0;
-    final chunkCount = _chunkCountFor(size);
     final bytes = Uint8List(size);
     var offset = 0;
-    for (var i = 0; i < chunkCount; i++) {
+    for (var i = 0; i < _chunkCountOf(metaRaw); i++) {
       final raw = await txn
           .objectStore(_blobStore)
           .getObject(_chunkKey(sha256, i));
@@ -182,12 +185,16 @@ class IdbBlossomCache implements BlossomCache {
           : raw is List<int>
           ? Uint8List.fromList(raw)
           : null;
-      if (chunk == null) {
+      if (chunk == null || offset + chunk.length > size) {
         await txn.completed;
         return null;
       }
       bytes.setRange(offset, offset + chunk.length, chunk);
       offset += chunk.length;
+    }
+    if (offset != size) {
+      await txn.completed;
+      return null;
     }
 
     final updated = Map<String, Object?>.from(metaRaw)
@@ -218,9 +225,8 @@ class IdbBlossomCache implements BlossomCache {
       await txn.completed;
       return false;
     }
-    final size = metaRaw['size'] as int? ?? 0;
     await txn.objectStore(_metaStore).delete(sha256);
-    for (var i = 0; i < _chunkCountFor(size); i++) {
+    for (var i = 0; i < _chunkCountOf(metaRaw); i++) {
       await txn.objectStore(_blobStore).delete(_chunkKey(sha256, i));
     }
     await txn.completed;

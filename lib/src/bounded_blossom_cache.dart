@@ -58,18 +58,18 @@ class BoundedBlossomCache implements BlossomCache {
       final evictable = all.where((d) => !d.pinned && d.sha256 != key).toList()
         ..sort((a, b) => a.lastAccessedAt.compareTo(b.lastAccessedAt));
 
-      var freed = 0;
-      for (final d in evictable) {
-        if (freed >= mustFree) break;
-        if (await inner.delete(d.sha256)) freed += d.size;
-      }
-
-      if (freed < mustFree) {
+      if (evictable.fold<int>(0, (s, d) => s + d.size) < mustFree) {
         throw BlossomCacheOverflowException(
           'Cannot make room: pinned blobs prevent eviction',
           requestedBytes: bytes.length,
           maxSize: maxSize,
         );
+      }
+
+      var freed = 0;
+      for (final d in evictable) {
+        if (freed >= mustFree) break;
+        if (await inner.delete(d.sha256)) freed += d.size;
       }
     }
 

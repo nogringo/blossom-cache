@@ -67,5 +67,72 @@ void main() {
 
       await cache.close();
     });
+
+    test('reads blobs written with another chunkSize', () async {
+      final factory = newIdbFactoryMemory();
+      var cache = await IdbBlossomCache.open(factory: factory, chunkSize: 4);
+      final sha = (await cache.put(_tenBytes)).sha256;
+      await cache.close();
+
+      for (final chunkSize in [8, 2]) {
+        cache = await IdbBlossomCache.open(
+          factory: factory,
+          chunkSize: chunkSize,
+        );
+        expect(await cache.get(sha), _tenBytes, reason: 'chunkSize $chunkSize');
+        await cache.close();
+      }
+    });
+
+    test(
+      'overwrite and delete leave no chunk after a chunkSize change',
+      () async {
+        final factory = newIdbFactoryMemory();
+        var cache = await IdbBlossomCache.open(factory: factory, chunkSize: 2);
+        final sha = (await cache.put(_tenBytes)).sha256;
+        await cache.close();
+
+        cache = await IdbBlossomCache.open(factory: factory, chunkSize: 8);
+        await cache.put(_tenBytes, sha256: sha);
+        await cache.close();
+        expect(await _chunkCount(factory), 2);
+
+        cache = await IdbBlossomCache.open(factory: factory, chunkSize: 2);
+        expect(await cache.delete(sha), isTrue);
+        await cache.close();
+        expect(await _chunkCount(factory), 0);
+      },
+    );
+
+    test('never returns a truncated legacy blob', () async {
+      final factory = newIdbFactoryMemory();
+      var cache = await IdbBlossomCache.open(factory: factory, chunkSize: 4);
+      final sha = (await cache.put(_tenBytes)).sha256;
+      await cache.close();
+
+      final db = await factory.open('blossom_cache');
+      final txn = db.transaction('blossom_meta', idbModeReadWrite);
+      final store = txn.objectStore('blossom_meta');
+      final raw = Map<String, Object?>.from(await store.getObject(sha) as Map)
+        ..remove('chunkSize');
+      await store.put(raw, sha);
+      await txn.completed;
+      db.close();
+
+      cache = await IdbBlossomCache.open(factory: factory, chunkSize: 8);
+      expect(await cache.get(sha), isNull);
+      await cache.close();
+    });
   });
+}
+
+final _tenBytes = Uint8List.fromList(List.generate(10, (i) => i + 1));
+
+Future<int> _chunkCount(IdbFactory factory) async {
+  final db = await factory.open('blossom_cache');
+  final txn = db.transaction('blossom_blob', idbModeReadOnly);
+  final count = await txn.objectStore('blossom_blob').count();
+  await txn.completed;
+  db.close();
+  return count;
 }

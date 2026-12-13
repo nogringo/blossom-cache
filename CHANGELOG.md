@@ -1,3 +1,14 @@
+## 0.5.2
+
+- Fix `IdbBlossomCache` reading the wrong number of chunks after `chunkSize`
+  changed between two opens, which returned a zero-padded blob or `null` and
+  left orphaned chunks on overwrite and delete. Each blob now records the
+  chunk size it was written with. `get` returns `null` instead of a truncated
+  blob for records written before this version with another chunk size.
+- Fix `BoundedBlossomCache.put` evicting blobs before throwing
+  `BlossomCacheOverflowException` when pinned blobs left too little room. It
+  now checks first and leaves the cache unchanged, as documented.
+
 ## 0.5.1
 
 - Add `FileBlossomCache`, a disk-backed cache for native and server, in the
