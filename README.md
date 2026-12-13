@@ -1,20 +1,10 @@
 # blossom_cache
 
-The cache interface for [Blossom](https://github.com/hzrd149/blossom) blobs in
-Dart, with an in-memory implementation and an LRU size cap. Pure Dart: it runs
-on web, native, and server.
+The cache interface for [Blossom](https://github.com/hzrd149/blossom) blobs in Dart, with an in-memory implementation and an LRU size cap. Pure Dart: it runs on web, native, and server.
 
-This package stores nothing on disk. Persistent storage depends on the
-platform and on the app (SQLite, IndexedDB, plain files, ...), so you
-implement `BlossomCache` on top of the storage your app already uses (see
-[Custom backends](#custom-backends)). A library can then accept a
-`BlossomCache` without pulling a database into its users' apps.
+This package stores nothing on disk. Persistent storage depends on the platform and on the app (SQLite, IndexedDB, plain files, ...), so you implement `BlossomCache` on top of the storage your app already uses (see [Custom backends](#custom-backends)). A library can then accept a `BlossomCache` without pulling a database into its users' apps.
 
-Blobs are addressed by their sha256 hash. The cache computes the hash from the
-bytes by default; callers that already have one (e.g. from a Blossom server
-response, or from a faster platform digest like `crypto.subtle.digest` on web)
-can pass it via the `sha256:` parameter to skip the computation. Supplied
-hashes are trusted as-is and not verified.
+Blobs are addressed by their sha256 hash. The cache computes the hash from the bytes by default; callers that already have one (e.g. from a Blossom server response, or from a faster platform digest like `crypto.subtle.digest` on web) can pass it via the `sha256:` parameter to skip the computation. Supplied hashes are trusted as-is and not verified.
 
 ## Usage
 
@@ -48,8 +38,7 @@ await cache.unpinAll('chat');         // release every pin that holder has
 await cache.clearAllLocalData();      // wipe everything, pinned included
 ```
 
-`clearAllLocalData` leaves the cache open and usable, so it fits a "clear
-cache" button or a logout flow:
+`clearAllLocalData` leaves the cache open and usable, so it fits a "clear cache" button or a logout flow:
 
 ```dart
 Future<void> logout() async {
@@ -58,14 +47,11 @@ Future<void> logout() async {
 }
 ```
 
-`MemoryBlossomCache` keeps everything in memory and loses it with the
-instance. It suits tests and short-lived caches.
+`MemoryBlossomCache` keeps everything in memory and loses it with the instance. It suits tests and short-lived caches.
 
 ## Bounded cache (LRU eviction)
 
-Wrap any `BlossomCache` in a `BoundedBlossomCache` to cap total size. When a
-`put` would exceed the limit, the decorator evicts blobs by `lastAccessedAt`
-ascending (LRU), skipping pinned blobs:
+Wrap any `BlossomCache` in a `BoundedBlossomCache` to cap total size. When a `put` would exceed the limit, the decorator evicts blobs by `lastAccessedAt` ascending (LRU), skipping pinned blobs:
 
 ```dart
 final cache = BoundedBlossomCache(
@@ -74,24 +60,15 @@ final cache = BoundedBlossomCache(
 );
 ```
 
-If the cache cannot make enough room (a single blob is bigger than `maxSize`,
-or every remaining blob is pinned), `put` throws
-`BlossomCacheOverflowException` and the cache is left unchanged.
+If the cache cannot make enough room (a single blob is bigger than `maxSize`, or every remaining blob is pinned), `put` throws `BlossomCacheOverflowException` and the cache is left unchanged.
 
-Every `put` reads `inner.list()` to compute the current usage, so its cost
-grows with the number of blobs. That is fine for a few thousand. For a large
-persistent cache, evict inside your storage instead, where an index on
-`lastAccessedAt` makes it cheap.
+Every `put` reads `inner.list()` to compute the current usage, so its cost grows with the number of blobs. That is fine for a few thousand. For a large persistent cache, evict inside your storage instead, where an index on `lastAccessedAt` makes it cheap.
 
 ## Pinning
 
-A blob can be pinned by several holders. `BoundedBlossomCache` will not
-auto-evict a blob while at least one holder pins it. Manual `delete` ignores
-pins and always removes the blob.
+A blob can be pinned by several holders. `BoundedBlossomCache` will not auto-evict a blob while at least one holder pins it. Manual `delete` ignores pins and always removes the blob.
 
-A holder is any string you choose: a feature name, an account pubkey, etc.
-`pin` and `unpin` use `BlossomCache.defaultHolder` when none is given, which
-is enough for a single consumer.
+A holder is any string you choose: a feature name, an account pubkey, etc. `pin` and `unpin` use `BlossomCache.defaultHolder` when none is given, which is enough for a single consumer.
 
 ```dart
 // Avatar, evictable
@@ -115,30 +92,16 @@ Future<void> logout(String pubkey) async {
 }
 ```
 
-Re-putting a blob keeps its existing holders. `BlobDescriptor.pinnedBy` lists
-them and `BlobDescriptor.pinned` is `true` when that set is not empty.
+Re-putting a blob keeps its existing holders. `BlobDescriptor.pinnedBy` lists them and `BlobDescriptor.pinned` is `true` when that set is not empty.
 
 ## Custom backends
 
-`BlossomCache` is an abstract class with nine methods: `put`, `get`, `head`,
-`delete`, `pin`, `unpin`, `unpinAll`, `list`, `clearAllLocalData`. Implement
-it against the storage of your choice. Every implementation must follow these
-rules:
+`BlossomCache` is an abstract class with nine methods: `put`, `get`, `head`, `delete`, `pin`, `unpin`, `unpinAll`, `list`, `clearAllLocalData`. Implement it against the storage of your choice. Every implementation must follow these rules:
 
-- `put` uses the given `sha256` as the key, without verifying it, and
-  `sha256Hex(bytes)` when none is given. Putting an existing key replaces the
-  bytes, refreshes `uploadedAt`, and keeps the existing holders, plus `pinBy`
-  if set.
-- `get` updates `lastAccessedAt` on a hit. `head`, `pin` and `unpin` do not.
-  LRU eviction relies on it.
+- `put` uses the given `sha256` as the key, without verifying it, and `sha256Hex(bytes)` when none is given. Putting an existing key replaces the bytes, refreshes `uploadedAt`, and keeps the existing holders, plus `pinBy` if set.
+- `get` updates `lastAccessedAt` on a hit. `head`, `pin` and `unpin` do not. LRU eviction relies on it.
 - `delete` ignores pins.
-- `pin` and `unpin` return `true` only when they changed something, and
-  `false` for a missing blob. `unpinAll` returns the number of blobs that
-  lost a pin.
-- `clearAllLocalData` removes everything, pinned blobs included, and leaves
-  the cache usable.
+- `pin` and `unpin` return `true` only when they changed something, and `false` for a missing blob. `unpinAll` returns the number of blobs that lost a pin.
+- `clearAllLocalData` removes everything, pinned blobs included, and leaves the cache usable.
 
-`MemoryBlossomCache` is a short reference implementation.
-[`test/blossom_cache_contract.dart`](test/blossom_cache_contract.dart) checks
-every rule above: copy it into your tests and run `testBlossomCacheContract`
-against your backend.
+`MemoryBlossomCache` is a short reference implementation. [`test/blossom_cache_contract.dart`](test/blossom_cache_contract.dart) checks every rule above: copy it into your tests and run `testBlossomCacheContract` against your backend.
