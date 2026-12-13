@@ -1,4 +1,5 @@
-/// A network-free local Blossom blob store for Dart.
+/// The Blossom blob cache interface, with an in-memory cache and an LRU size
+/// cap. Bring your own storage.
 library;
 
 export 'src/blob_descriptor.dart';
