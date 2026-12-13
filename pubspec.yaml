@@ -1,5 +1,5 @@
 name: blossom_cache
-description: The Blossom blob cache interface for Dart, with an in-memory cache and an LRU size cap. Bring your own storage.
+description: The Blossom blob cache interface for Dart, with an in-memory cache. Bring your own storage.
 version: 0.6.0
 repository: https://github.com/nogringo/blossom-cache
 

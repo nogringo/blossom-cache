@@ -24,8 +24,8 @@ class BlobDescriptor {
   /// Holders currently pinning this blob. Unmodifiable.
   final Set<String> pinnedBy;
 
-  /// When `true`, automatic eviction (e.g. by [BoundedBlossomCache]) must
-  /// skip this blob. Manual [BlossomCache.delete] still works regardless.
+  /// When `true`, a backend that evicts on its own must skip this blob.
+  /// Manual [BlossomCache.delete] still works regardless.
   bool get pinned => pinnedBy.isNotEmpty;
 
   BlobDescriptor({

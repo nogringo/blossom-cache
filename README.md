@@ -1,6 +1,6 @@
 # blossom_cache
 
-The cache interface for [Blossom](https://github.com/hzrd149/blossom) blobs in Dart, with an in-memory implementation and an LRU size cap. Pure Dart: it runs on web, native, and server.
+The cache interface for [Blossom](https://github.com/hzrd149/blossom) blobs in Dart, with an in-memory implementation. Pure Dart: it runs on web, native, and server.
 
 This package stores nothing on disk. Persistent storage depends on the platform and on the app (SQLite, IndexedDB, plain files, ...), so you extend `BlossomCache` on top of the storage your app already uses (see [Custom backends](#custom-backends)). A library can then accept a `BlossomCache` without pulling a database into its users' apps.
 
@@ -65,26 +65,9 @@ final range = await cache.getStream(sha, start: 1000, end: 2000);
 
 `MemoryBlossomCache` uses the default implementations, which go through `put` and `get` and hold the whole blob in memory. A persistent backend overrides them to stream from its storage.
 
-## Bounded cache (LRU eviction)
-
-Wrap any `BlossomCache` in a `BoundedBlossomCache` to cap total size. When a `put` would exceed the limit, the decorator evicts blobs by `lastAccessedAt` ascending (LRU), skipping pinned blobs:
-
-```dart
-final cache = BoundedBlossomCache(
-  inner: MemoryBlossomCache(), // or your own backend
-  maxSize: 50 * 1024 * 1024, // 50 MB
-);
-```
-
-If the cache cannot make enough room (a single blob is bigger than `maxSize`, or every remaining blob is pinned), `put` throws `BlossomCacheOverflowException` and the cache is left unchanged.
-
-`putStream` only learns the size at the end of the stream, so it writes the blob first and evicts afterwards. While it writes, the storage can exceed `maxSize` by that blob. A new blob that cannot fit is removed again before the call throws.
-
-Every `put` reads `inner.list()` to compute the current usage, so its cost grows with the number of blobs. That is fine for a few thousand. For a large persistent cache, evict inside your storage instead, where an index on `lastAccessedAt` makes it cheap.
-
 ## Pinning
 
-A blob can be pinned by several holders. `BoundedBlossomCache` will not auto-evict a blob while at least one holder pins it. Manual `delete` ignores pins and always removes the blob.
+A blob can be pinned by several holders. A backend that evicts on its own will not evict a blob while at least one holder pins it. Manual `delete` ignores pins and always removes the blob.
 
 A holder is any string you choose: a feature name, an account pubkey, etc. `pin` and `unpin` use `BlossomCache.defaultHolder` when none is given, which is enough for a single consumer.
 
@@ -118,12 +101,14 @@ Extend `BlossomCache` and implement its nine abstract methods against the storag
 
 Extend rather than implement: methods added in later versions come with a default, so a backend that extends keeps compiling.
 
+The interface has no size limit. A backend that needs one evicts inside its own storage, where an index on `lastAccessedAt` finds the least recently used blobs cheaply.
+
 Every implementation must follow these rules:
 
 - `put` and `putStream` use the given `sha256` as the key, without verifying it, and `sha256Hex(bytes)` when none is given. Putting an existing key replaces the bytes, refreshes `uploadedAt`, and keeps the existing holders, plus `pinBy` if set.
 - `get` and `getStream` update `lastAccessedAt` on a hit. `head`, `pin` and `unpin` do not. LRU eviction relies on it.
 - `getStream` takes `start` and `end` like `List.sublist`, and its future throws a `RangeError` for a range outside the blob.
-- `delete` ignores pins.
+- `delete` ignores pins. Eviction, if the backend does any, skips pinned blobs.
 - `pin` and `unpin` return `true` only when they changed something, and `false` for a missing blob. `unpinAll` returns the number of blobs that lost a pin.
 - `clearAllLocalData` removes everything, pinned blobs included, and leaves the cache usable.
 

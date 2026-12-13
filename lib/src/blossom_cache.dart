@@ -89,9 +89,9 @@ abstract class BlossomCache {
   /// deletion ignores pins, whoever holds them.
   Future<bool> delete(String sha256);
 
-  /// Pins the blob on behalf of [by]. Automatic eviction skips a blob while
-  /// at least one holder pins it. Returns `true` if [by] was added, `false`
-  /// if it already held a pin or the blob does not exist.
+  /// Pins the blob on behalf of [by]. A backend that evicts on its own skips
+  /// a blob while at least one holder pins it. Returns `true` if [by] was
+  /// added, `false` if it already held a pin or the blob does not exist.
   Future<bool> pin(String sha256, {String by = defaultHolder});
 
   /// Releases the pin held by [by]. The blob stays pinned if other holders
