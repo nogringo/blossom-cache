@@ -11,6 +11,10 @@ import 'blob_descriptor.dart';
 /// Implementations may be backed by memory, disk, IndexedDB, or anything else.
 /// All operations are asynchronous so the same interface fits sync and async
 /// backends uniformly.
+///
+/// Backends should extend this class rather than implement it: methods added
+/// in later versions come with a default built on the existing ones, so a
+/// backend that extends keeps compiling.
 abstract class BlossomCache {
   /// Holder used by [pin] and [unpin] when the caller does not name one.
   static const defaultHolder = 'default';
@@ -32,12 +36,50 @@ abstract class BlossomCache {
     String? pinBy,
   });
 
+  /// Stores the bytes of [bytes] as they arrive, with the same rules as
+  /// [put].
+  ///
+  /// The default collects the stream in memory and calls [put]. Override it
+  /// when the storage can write chunks as they arrive.
+  Future<BlobDescriptor> putStream(
+    Stream<List<int>> bytes, {
+    String? sha256,
+    String? type,
+    String? pinBy,
+  }) async {
+    final builder = BytesBuilder(copy: false);
+    await for (final chunk in bytes) {
+      builder.add(chunk);
+    }
+    return put(builder.takeBytes(), sha256: sha256, type: type, pinBy: pinBy);
+  }
+
   /// Returns the bytes for [sha256], or `null` if absent.
   ///
   /// On a successful hit, implementations MUST update the blob's
   /// [BlobDescriptor.lastAccessedAt] to the current time so that LRU-based
   /// eviction can rely on it.
   Future<Uint8List?> get(String sha256);
+
+  /// Streams the bytes of [sha256] from [start] to [end], or returns `null`
+  /// if absent. [end] is exclusive and defaults to the blob's size.
+  ///
+  /// The range follows the rules of [List.sublist]: the returned future
+  /// throws a [RangeError] when it falls outside the blob. Updates
+  /// [BlobDescriptor.lastAccessedAt] on a hit, like [get].
+  ///
+  /// The default loads the whole blob through [get]. Override it when the
+  /// storage can read a range on its own.
+  Future<Stream<List<int>>?> getStream(
+    String sha256, {
+    int start = 0,
+    int? end,
+  }) async {
+    final bytes = await get(sha256);
+    if (bytes == null) return null;
+    final stop = RangeError.checkValidRange(start, end, bytes.length);
+    return Stream.value(Uint8List.sublistView(bytes, start, stop));
+  }
 
   /// Returns the descriptor for [sha256] without loading the bytes, or `null`
   /// if absent. Equivalent to a Blossom HEAD request.

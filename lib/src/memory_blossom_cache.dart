@@ -8,7 +8,7 @@ import 'sha256_hex.dart';
 /// caches. Nothing outlives the instance.
 ///
 /// `put` stores a copy of the bytes, and `get` returns them read-only.
-class MemoryBlossomCache implements BlossomCache {
+class MemoryBlossomCache extends BlossomCache {
   final _entries = <String, _Entry>{};
 
   @override

@@ -1,9 +1,11 @@
 ## 0.6.0
 
-- **Breaking:** the package now ships the `BlossomCache` interface with two implementations that need no storage: `MemoryBlossomCache` and the `BoundedBlossomCache` decorator. Persistent storage is left to the app, which knows its platform and already has a database. `IdbBlossomCache`, `FileBlossomCache` and the `package:blossom_cache/blossom_cache_io.dart` library are removed, and so are the `idb_shim`, `sembast` and `path` dependencies. Migration: implement `BlossomCache` on top of your own storage. In tests, replace `IdbBlossomCache.open(factory: newIdbFactoryMemory())` with `MemoryBlossomCache()`.
+- **Breaking:** the package now ships the `BlossomCache` interface with two implementations that need no storage: `MemoryBlossomCache` and the `BoundedBlossomCache` decorator. Persistent storage is left to the app, which knows its platform and already has a database. `IdbBlossomCache`, `FileBlossomCache` and the `package:blossom_cache/blossom_cache_io.dart` library are removed, and so are the `idb_shim`, `sembast` and `path` dependencies. Migration: extend `BlossomCache` on top of your own storage. In tests, replace `IdbBlossomCache.open(factory: newIdbFactoryMemory())` with `MemoryBlossomCache()`.
+- **Breaking (implementers only):** backends should now extend `BlossomCache` instead of implementing it, and inherit the defaults of `putStream` and `getStream`. Methods added in later versions will come with a default, so a backend that extends keeps compiling. A backend that keeps `implements BlossomCache` must add `putStream` and `getStream`.
 - Add `MemoryBlossomCache`, for tests and ephemeral caches.
 - Export `sha256Hex`, so custom backends derive the same key as `put`.
 - Add `BlobDescriptor.toMap` and `BlobDescriptor.fromMap`, a lossless JSON-encodable round-trip for backends that persist descriptors. Unlike `toJson`, it keeps every holder and microsecond precision.
+- Add `BlossomCache.putStream` and `BlossomCache.getStream`, to write a blob from a stream and to read it, or a byte range of it, as a stream. Large blobs such as videos no longer have to fit in memory when the backend overrides them. Both default to `put` and `get`. `BoundedBlossomCache.putStream` writes first and evicts afterwards, since the size is only known at the end of the stream.
 - Lower the minimum Dart SDK from 3.11.5 to 3.8.0.
 - Fix `BoundedBlossomCache.put` evicting blobs before throwing `BlossomCacheOverflowException` when pinned blobs left too little room. It now checks first and leaves the cache unchanged, as documented.
 

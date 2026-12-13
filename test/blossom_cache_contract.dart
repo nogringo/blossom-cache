@@ -10,6 +10,10 @@ const _sha2 =
 
 Uint8List _bytes(List<int> v) => Uint8List.fromList(v);
 
+Future<List<int>> _collect(Stream<List<int>>? stream) async => [
+  for (final chunk in await stream!.toList()) ...chunk,
+];
+
 /// Behavior every [BlossomCache] must share. [open] returns a fresh, empty
 /// cache and registers its own teardown.
 void testBlossomCacheContract(Future<BlossomCache> Function() open) {
@@ -174,6 +178,83 @@ void testBlossomCacheContract(Future<BlossomCache> Function() open) {
 
     expect(descriptor.sha256, _sha1);
     expect(await cache.get(_sha1), equals(bytes));
+  });
+
+  test('getStream reads the whole blob or a range', () async {
+    final cache = await open();
+    await cache.put(_bytes([1, 2, 3, 4, 5]), sha256: _sha1);
+
+    expect(await _collect(await cache.getStream(_sha1)), [1, 2, 3, 4, 5]);
+    expect(await _collect(await cache.getStream(_sha1, start: 1, end: 4)), [
+      2,
+      3,
+      4,
+    ]);
+    expect(await _collect(await cache.getStream(_sha1, start: 3)), [4, 5]);
+    expect(await _collect(await cache.getStream(_sha1, start: 5)), isEmpty);
+  });
+
+  test('getStream on missing key returns null', () async {
+    final cache = await open();
+    expect(await cache.getStream(_sha1), isNull);
+  });
+
+  test('getStream rejects a range outside the blob', () async {
+    final cache = await open();
+    await cache.put(_bytes([1, 2, 3]), sha256: _sha1);
+
+    await expectLater(cache.getStream(_sha1, start: -1), throwsRangeError);
+    await expectLater(cache.getStream(_sha1, start: 4), throwsRangeError);
+    await expectLater(cache.getStream(_sha1, end: 4), throwsRangeError);
+    await expectLater(
+      cache.getStream(_sha1, start: 2, end: 1),
+      throwsRangeError,
+    );
+  });
+
+  test('getStream updates lastAccessedAt', () async {
+    final cache = await open();
+    await cache.put(_bytes([1, 2, 3]), sha256: _sha1);
+    final before = (await cache.head(_sha1))!.lastAccessedAt;
+
+    await Future.delayed(const Duration(milliseconds: 5));
+    await _collect(await cache.getStream(_sha1));
+
+    final after = (await cache.head(_sha1))!.lastAccessedAt;
+    expect(after.isAfter(before), isTrue);
+  });
+
+  test('putStream stores every chunk and computes the hash', () async {
+    final cache = await open();
+    // 'hello', split across chunks.
+    final chunks = Stream.fromIterable([
+      [104, 101],
+      [108, 108, 111],
+    ]);
+
+    final d = await cache.putStream(chunks, type: 'text/plain');
+
+    expect(d.sha256, _sha1);
+    expect(d.size, 5);
+    expect(d.type, 'text/plain');
+    expect(await cache.get(_sha1), 'hello'.codeUnits);
+  });
+
+  test('putStream uses the given sha256 and keeps holders', () async {
+    final cache = await open();
+    await cache.put(_bytes([1]), sha256: _sha2, pinBy: 'chat');
+
+    final d = await cache.putStream(
+      Stream.fromIterable([
+        [1],
+        [2],
+      ]),
+      sha256: _sha2,
+      pinBy: 'profile',
+    );
+
+    expect(d.pinnedBy, {'chat', 'profile'});
+    expect(await cache.get(_sha2), [1, 2]);
   });
 
   test('clearAllLocalData removes everything, pinned included', () async {

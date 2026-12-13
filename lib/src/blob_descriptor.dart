@@ -15,9 +15,10 @@ class BlobDescriptor {
   /// When the blob was added to the cache.
   final DateTime uploadedAt;
 
-  /// When the blob was last read via [BlossomCache.get]. Equal to
-  /// [uploadedAt] for blobs that have never been read. Not updated by
-  /// [BlossomCache.head], [BlossomCache.pin], or [BlossomCache.unpin].
+  /// When the blob was last read via [BlossomCache.get] or
+  /// [BlossomCache.getStream]. Equal to [uploadedAt] for blobs that have
+  /// never been read. Not updated by [BlossomCache.head], [BlossomCache.pin],
+  /// or [BlossomCache.unpin].
   final DateTime lastAccessedAt;
 
   /// Holders currently pinning this blob. Unmodifiable.

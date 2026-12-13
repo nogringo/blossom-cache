@@ -13,11 +13,16 @@ import 'sha256_hex.dart';
 /// every non-pinned blob put together still isn't enough), `put` throws
 /// [BlossomCacheOverflowException] and the cache is left unchanged.
 ///
+/// `putStream` cannot know the size before the stream ends, so it writes the
+/// blob first and evicts afterwards. While it writes, the inner storage can
+/// exceed [maxSize] by that blob. A new blob that cannot fit is removed again
+/// before the call throws.
+///
 /// Not concurrency-safe: it is assumed that calls into the same instance are
 /// serialised by the caller. Every `put` reads the full inner descriptor list
 /// to compute current usage, so this decorator scales linearly with blob
 /// count. Fine for a few thousand blobs, slow past that.
-class BoundedBlossomCache implements BlossomCache {
+class BoundedBlossomCache extends BlossomCache {
   /// The wrapped cache. Do not call its methods directly; bypassing the
   /// decorator skips eviction accounting.
   final BlossomCache inner;
@@ -38,46 +43,78 @@ class BoundedBlossomCache implements BlossomCache {
     String? type,
     String? pinBy,
   }) async {
-    if (bytes.length > maxSize) {
-      throw BlossomCacheOverflowException(
-        'Blob alone exceeds maxSize',
-        requestedBytes: bytes.length,
-        maxSize: maxSize,
-      );
-    }
-
     final key = sha256 ?? sha256Hex(bytes);
-    final all = await inner.list();
-    final existing = all.where((d) => d.sha256 == key).firstOrNull;
-    final existingSize = existing?.size ?? 0;
-    final currentTotal = all.fold<int>(0, (s, d) => s + d.size);
-    final futureTotal = currentTotal - existingSize + bytes.length;
-
-    if (futureTotal > maxSize) {
-      final mustFree = futureTotal - maxSize;
-      final evictable = all.where((d) => !d.pinned && d.sha256 != key).toList()
-        ..sort((a, b) => a.lastAccessedAt.compareTo(b.lastAccessedAt));
-
-      if (evictable.fold<int>(0, (s, d) => s + d.size) < mustFree) {
-        throw BlossomCacheOverflowException(
-          'Cannot make room: pinned blobs prevent eviction',
-          requestedBytes: bytes.length,
-          maxSize: maxSize,
-        );
-      }
-
-      var freed = 0;
-      for (final d in evictable) {
-        if (freed >= mustFree) break;
-        if (await inner.delete(d.sha256)) freed += d.size;
-      }
-    }
-
+    await _makeRoom(await inner.list(), key, bytes.length);
     return inner.put(bytes, sha256: key, type: type, pinBy: pinBy);
   }
 
   @override
+  Future<BlobDescriptor> putStream(
+    Stream<List<int>> bytes, {
+    String? sha256,
+    String? type,
+    String? pinBy,
+  }) async {
+    final before = await inner.list();
+    final added = await inner.putStream(
+      bytes,
+      sha256: sha256,
+      type: type,
+      pinBy: pinBy,
+    );
+    try {
+      await _makeRoom(before, added.sha256, added.size);
+    } on BlossomCacheOverflowException {
+      if (!before.any((d) => d.sha256 == added.sha256)) {
+        await inner.delete(added.sha256);
+      }
+      rethrow;
+    }
+    return added;
+  }
+
+  /// Evicts LRU blobs from [all], other than [key], until a blob of [size]
+  /// bytes fits. Throws without evicting anything when that is impossible.
+  Future<void> _makeRoom(List<BlobDescriptor> all, String key, int size) async {
+    if (size > maxSize) {
+      throw BlossomCacheOverflowException(
+        'Blob alone exceeds maxSize',
+        requestedBytes: size,
+        maxSize: maxSize,
+      );
+    }
+
+    final others = all.where((d) => d.sha256 != key);
+    final mustFree = others.fold<int>(size, (s, d) => s + d.size) - maxSize;
+    if (mustFree <= 0) return;
+
+    final evictable = others.where((d) => !d.pinned).toList()
+      ..sort((a, b) => a.lastAccessedAt.compareTo(b.lastAccessedAt));
+
+    if (evictable.fold<int>(0, (s, d) => s + d.size) < mustFree) {
+      throw BlossomCacheOverflowException(
+        'Cannot make room: pinned blobs prevent eviction',
+        requestedBytes: size,
+        maxSize: maxSize,
+      );
+    }
+
+    var freed = 0;
+    for (final d in evictable) {
+      if (freed >= mustFree) break;
+      if (await inner.delete(d.sha256)) freed += d.size;
+    }
+  }
+
+  @override
   Future<Uint8List?> get(String sha256) => inner.get(sha256);
+
+  @override
+  Future<Stream<List<int>>?> getStream(
+    String sha256, {
+    int start = 0,
+    int? end,
+  }) => inner.getStream(sha256, start: start, end: end);
 
   @override
   Future<BlobDescriptor?> head(String sha256) => inner.head(sha256);

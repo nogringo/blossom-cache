@@ -3,6 +3,8 @@ import 'dart:typed_data';
 import 'package:blossom_cache/blossom_cache.dart';
 import 'package:test/test.dart';
 
+import 'blossom_cache_contract.dart';
+
 Future<BoundedBlossomCache> _open(int maxSize) async =>
     BoundedBlossomCache(inner: MemoryBlossomCache(), maxSize: maxSize);
 
@@ -20,6 +22,8 @@ Uint8List _bytes(int size, [int fill = 0]) =>
 
 void main() {
   group('BoundedBlossomCache', () {
+    testBlossomCacheContract(() => _open(1 << 20));
+
     test('puts under the limit pass through unchanged', () async {
       final cache = await _open(100);
       await cache.put(_bytes(30), sha256: _shaA);
@@ -161,6 +165,46 @@ void main() {
 
       expect((await cache.head(_shaA))!.size, 90);
       expect(await cache.head(_shaB), isNull);
+    });
+
+    test('putStream evicts LRU after writing', () async {
+      final cache = await _open(100);
+      await cache.put(_bytes(40), sha256: _shaA);
+      await Future.delayed(const Duration(milliseconds: 5));
+      await cache.put(_bytes(40), sha256: _shaB);
+      await Future.delayed(const Duration(milliseconds: 5));
+
+      await cache.putStream(Stream.value(_bytes(40)), sha256: _shaC);
+
+      expect(await cache.head(_shaA), isNull, reason: 'A was LRU');
+      expect(await cache.head(_shaB), isNotNull);
+      expect(await cache.head(_shaC), isNotNull);
+    });
+
+    test('putStream removes a new blob that cannot fit', () async {
+      final cache = await _open(100);
+      await cache.put(
+        _bytes(40),
+        sha256: _shaA,
+        pinBy: BlossomCache.defaultHolder,
+      );
+      await cache.put(_bytes(30), sha256: _shaB);
+
+      await expectLater(
+        cache.putStream(Stream.value(_bytes(70)), sha256: _shaC),
+        throwsA(isA<BlossomCacheOverflowException>()),
+      );
+
+      expect((await cache.list()).map((d) => d.sha256).toSet(), {_shaA, _shaB});
+    });
+
+    test('putStream of a blob bigger than maxSize stores nothing', () async {
+      final cache = await _open(50);
+      await expectLater(
+        cache.putStream(Stream.value(_bytes(100)), sha256: _shaA),
+        throwsA(isA<BlossomCacheOverflowException>()),
+      );
+      expect(await cache.list(), isEmpty);
     });
 
     test('maxSize <= 0 is rejected', () async {
