@@ -104,4 +104,6 @@ Re-putting a blob keeps its existing holders. `BlobDescriptor.pinnedBy` lists th
 - `pin` and `unpin` return `true` only when they changed something, and `false` for a missing blob. `unpinAll` returns the number of blobs that lost a pin.
 - `clearAllLocalData` removes everything, pinned blobs included, and leaves the cache usable.
 
+To persist descriptors, `BlobDescriptor.toMap` and `BlobDescriptor.fromMap` round-trip them through JSON, holders and microseconds included. `toJson` is the Blossom protocol shape and drops both.
+
 `MemoryBlossomCache` is a short reference implementation. [`test/blossom_cache_contract.dart`](test/blossom_cache_contract.dart) checks every rule above: copy it into your tests and run `testBlossomCacheContract` against your backend.

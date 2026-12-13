@@ -48,6 +48,34 @@ class BlobDescriptor {
     if (pinned) 'pinned': true,
   };
 
+  /// A lossless, JSON-encodable map for backends that persist descriptors,
+  /// read back by [BlobDescriptor.fromMap]. Unlike [toJson], it keeps every
+  /// holder and microsecond precision. Dates are microseconds since epoch.
+  Map<String, Object?> toMap() => {
+    'sha256': sha256,
+    'size': size,
+    'type': type,
+    'uploadedAt': uploadedAt.microsecondsSinceEpoch,
+    'lastAccessedAt': lastAccessedAt.microsecondsSinceEpoch,
+    'pinnedBy': pinnedBy.toList(),
+  };
+
+  /// Reads a map written by [toMap]. Dates come back in UTC.
+  factory BlobDescriptor.fromMap(Map<String, Object?> map) => BlobDescriptor(
+    sha256: map['sha256'] as String,
+    size: map['size'] as int,
+    type: map['type'] as String?,
+    uploadedAt: _utc(map['uploadedAt'] as int),
+    lastAccessedAt: switch (map['lastAccessedAt']) {
+      final int us => _utc(us),
+      _ => null,
+    },
+    pinnedBy: {...?(map['pinnedBy'] as List?)?.cast<String>()},
+  );
+
+  static DateTime _utc(int microseconds) =>
+      DateTime.fromMicrosecondsSinceEpoch(microseconds, isUtc: true);
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||

@@ -3,6 +3,7 @@
 - **Breaking:** the package now ships the `BlossomCache` interface with two implementations that need no storage: `MemoryBlossomCache` and the `BoundedBlossomCache` decorator. Persistent storage is left to the app, which knows its platform and already has a database. `IdbBlossomCache`, `FileBlossomCache` and the `package:blossom_cache/blossom_cache_io.dart` library are removed, and so are the `idb_shim`, `sembast` and `path` dependencies. Migration: implement `BlossomCache` on top of your own storage. In tests, replace `IdbBlossomCache.open(factory: newIdbFactoryMemory())` with `MemoryBlossomCache()`.
 - Add `MemoryBlossomCache`, for tests and ephemeral caches.
 - Export `sha256Hex`, so custom backends derive the same key as `put`.
+- Add `BlobDescriptor.toMap` and `BlobDescriptor.fromMap`, a lossless JSON-encodable round-trip for backends that persist descriptors. Unlike `toJson`, it keeps every holder and microsecond precision.
 - Fix `BoundedBlossomCache.put` evicting blobs before throwing `BlossomCacheOverflowException` when pinned blobs left too little room. It now checks first and leaves the cache unchanged, as documented.
 
 ## 0.5.1
