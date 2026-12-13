@@ -1,13 +1,10 @@
 import 'dart:typed_data';
 
 import 'package:blossom_cache/blossom_cache.dart';
-import 'package:idb_shim/idb_client_memory.dart';
 import 'package:test/test.dart';
 
-Future<BoundedBlossomCache> _open(int maxSize) async {
-  final inner = await IdbBlossomCache.open(factory: newIdbFactoryMemory());
-  return BoundedBlossomCache(inner: inner, maxSize: maxSize);
-}
+Future<BoundedBlossomCache> _open(int maxSize) async =>
+    BoundedBlossomCache(inner: MemoryBlossomCache(), maxSize: maxSize);
 
 const _shaA =
     'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -167,7 +164,7 @@ void main() {
     });
 
     test('maxSize <= 0 is rejected', () async {
-      final inner = await IdbBlossomCache.open(factory: newIdbFactoryMemory());
+      final inner = MemoryBlossomCache();
       expect(
         () => BoundedBlossomCache(inner: inner, maxSize: 0),
         throwsArgumentError,

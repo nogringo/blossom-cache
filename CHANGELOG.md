@@ -1,10 +1,17 @@
-## 0.5.2
+## 0.6.0
 
-- Fix `IdbBlossomCache` reading the wrong number of chunks after `chunkSize`
-  changed between two opens, which returned a zero-padded blob or `null` and
-  left orphaned chunks on overwrite and delete. Each blob now records the
-  chunk size it was written with. `get` returns `null` instead of a truncated
-  blob for records written before this version with another chunk size.
+- **Breaking:** the package now ships the `BlossomCache` interface with two
+  implementations that need no storage: `MemoryBlossomCache` and the
+  `BoundedBlossomCache` decorator. Persistent storage is left to the app,
+  which knows its platform and already has a database. `IdbBlossomCache`,
+  `FileBlossomCache` and the `package:blossom_cache/blossom_cache_io.dart`
+  library are removed, and so are the `idb_shim`, `sembast` and `path`
+  dependencies. Migration: implement `BlossomCache` on top of your own
+  storage. In tests, replace
+  `IdbBlossomCache.open(factory: newIdbFactoryMemory())` with
+  `MemoryBlossomCache()`.
+- Add `MemoryBlossomCache`, for tests and ephemeral caches.
+- Export `sha256Hex`, so custom backends derive the same key as `put`.
 - Fix `BoundedBlossomCache.put` evicting blobs before throwing
   `BlossomCacheOverflowException` when pinned blobs left too little room. It
   now checks first and leaves the cache unchanged, as documented.

@@ -1,6 +1,6 @@
 name: blossom_cache
-description: A network-free local Blossom blob store for Dart. Works on web, native, and server.
-version: 0.5.2
+description: The Blossom blob cache interface for Dart, with an in-memory cache and an LRU size cap. Bring your own storage.
+version: 0.6.0
 repository: https://github.com/nogringo/blossom-cache
 
 topics:
@@ -15,9 +15,6 @@ environment:
 
 dependencies:
   crypto: ^3.0.7
-  idb_shim: ^2.9.2
-  path: ^1.9.0
-  sembast: ^3.9.0
 
 dev_dependencies:
   lints: ^6.0.0

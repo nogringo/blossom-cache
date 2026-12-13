@@ -1,16 +1,15 @@
 import 'dart:typed_data';
 
 import 'package:blossom_cache/blossom_cache.dart';
-import 'package:idb_shim/idb_client_memory.dart';
 
-// On web, use `idbFactoryBrowser` from `package:idb_shim/idb_browser.dart`.
-// On native/server, use `idbFactorySembastIo` from `package:idb_shim/idb_io.dart`,
-// or `FileBlossomCache` from `package:blossom_cache/blossom_cache_io.dart`
-// when the cache may grow past ~100 MB.
-// In tests or for an ephemeral cache, use `newIdbFactoryMemory()`.
+// MemoryBlossomCache keeps blobs in memory. For a persistent cache, implement
+// BlossomCache on top of your app's own storage.
 
 Future<void> main() async {
-  final cache = await IdbBlossomCache.open(factory: newIdbFactoryMemory());
+  final cache = BoundedBlossomCache(
+    inner: MemoryBlossomCache(),
+    maxSize: 50 * 1024 * 1024,
+  );
 
   final bytes = Uint8List.fromList('hello'.codeUnits);
 
@@ -26,6 +25,4 @@ Future<void> main() async {
   print('Pinned: ${(await cache.head(sha))!.pinned}');
 
   print('All blobs: ${(await cache.list()).length}');
-
-  await cache.close();
 }

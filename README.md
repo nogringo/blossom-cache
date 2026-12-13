@@ -1,7 +1,14 @@
 # blossom_cache
 
-A network-free local [Blossom](https://github.com/hzrd149/blossom) blob store
-for Dart. Same code runs on web, native, and server.
+The cache interface for [Blossom](https://github.com/hzrd149/blossom) blobs in
+Dart, with an in-memory implementation and an LRU size cap. Pure Dart: it runs
+on web, native, and server.
+
+This package stores nothing on disk. Persistent storage depends on the
+platform and on the app (SQLite, IndexedDB, plain files, ...), so you
+implement `BlossomCache` on top of the storage your app already uses (see
+[Custom backends](#custom-backends)). A library can then accept a
+`BlossomCache` without pulling a database into its users' apps.
 
 Blobs are addressed by their sha256 hash. The cache computes the hash from the
 bytes by default; callers that already have one (e.g. from a Blossom server
@@ -11,25 +18,11 @@ hashes are trusted as-is and not verified.
 
 ## Usage
 
-Pick the [`IdbFactory`](https://pub.dev/packages/idb_shim) for your target,
-then open the cache:
-
 ```dart
 import 'dart:typed_data';
 import 'package:blossom_cache/blossom_cache.dart';
 
-// Web
-import 'package:idb_shim/idb_browser.dart';
-final cache = await IdbBlossomCache.open(factory: idbFactoryBrowser);
-
-// Native / server, small caches (sembast, loaded in memory on open).
-// For large caches, see FileBlossomCache below.
-import 'package:idb_shim/idb_io.dart';
-final cache = await IdbBlossomCache.open(factory: idbFactorySembastIo);
-
-// Tests / ephemeral
-import 'package:idb_shim/idb_client_memory.dart';
-final cache = await IdbBlossomCache.open(factory: newIdbFactoryMemory());
+final BlossomCache cache = MemoryBlossomCache(); // or your own backend
 ```
 
 Then:
@@ -65,34 +58,8 @@ Future<void> logout() async {
 }
 ```
 
-## Large caches on native (FileBlossomCache)
-
-`idbFactorySembastIo` keeps the whole database in memory, so it suits caches
-up to about 100 MB (sembast's own recommendation). For anything bigger, such
-as an image library of several GB, use `FileBlossomCache` from
-`package:blossom_cache/blossom_cache_io.dart`. It stores each blob as its own
-file and keeps only the metadata in sembast, so memory use stays flat whatever
-the size of the cache.
-
-```dart
-import 'package:blossom_cache/blossom_cache_io.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
-
-final support = await getApplicationSupportDirectory();
-final cache = await FileBlossomCache.open(
-  path: p.join(support.path, 'blossom_cache'),
-);
-```
-
-Give it a directory of its own. Prefer Application Support over Caches: the
-system may empty Caches to free space, pinned blobs included. Keys become file
-names, so `put` only accepts a lowercase hex sha256, which is what Blossom
-uses anyway.
-
-`FileBlossomCache` needs `dart:io` and is not available on web. It lives in
-its own library so that `package:blossom_cache/blossom_cache.dart` keeps
-working everywhere.
+`MemoryBlossomCache` keeps everything in memory and loses it with the
+instance. It suits tests and short-lived caches.
 
 ## Bounded cache (LRU eviction)
 
@@ -102,14 +69,19 @@ ascending (LRU), skipping pinned blobs:
 
 ```dart
 final cache = BoundedBlossomCache(
-  inner: await IdbBlossomCache.open(factory: idbFactoryBrowser),
-  maxSize: 500 * 1024 * 1024, // 500 MB
+  inner: MemoryBlossomCache(), // or your own backend
+  maxSize: 50 * 1024 * 1024, // 50 MB
 );
 ```
 
 If the cache cannot make enough room (a single blob is bigger than `maxSize`,
 or every remaining blob is pinned), `put` throws
 `BlossomCacheOverflowException` and the cache is left unchanged.
+
+Every `put` reads `inner.list()` to compute the current usage, so its cost
+grows with the number of blobs. That is fine for a few thousand. For a large
+persistent cache, evict inside your storage instead, where an index on
+`lastAccessedAt` makes it cheap.
 
 ## Pinning
 
@@ -148,7 +120,25 @@ them and `BlobDescriptor.pinned` is `true` when that set is not empty.
 
 ## Custom backends
 
-`BlossomCache` is an abstract class. Implement it against any storage you like
-(OPFS, S3, ...). The interface is intentionally small: `put`, `get`,
-`head`, `delete`, `pin`, `unpin`, `unpinAll`, `list`,
-`clearAllLocalData`.
+`BlossomCache` is an abstract class with nine methods: `put`, `get`, `head`,
+`delete`, `pin`, `unpin`, `unpinAll`, `list`, `clearAllLocalData`. Implement
+it against the storage of your choice. Every implementation must follow these
+rules:
+
+- `put` uses the given `sha256` as the key, without verifying it, and
+  `sha256Hex(bytes)` when none is given. Putting an existing key replaces the
+  bytes, refreshes `uploadedAt`, and keeps the existing holders, plus `pinBy`
+  if set.
+- `get` updates `lastAccessedAt` on a hit. `head`, `pin` and `unpin` do not.
+  LRU eviction relies on it.
+- `delete` ignores pins.
+- `pin` and `unpin` return `true` only when they changed something, and
+  `false` for a missing blob. `unpinAll` returns the number of blobs that
+  lost a pin.
+- `clearAllLocalData` removes everything, pinned blobs included, and leaves
+  the cache usable.
+
+`MemoryBlossomCache` is a short reference implementation.
+[`test/blossom_cache_contract.dart`](test/blossom_cache_contract.dart) checks
+every rule above: copy it into your tests and run `testBlossomCacheContract`
+against your backend.
