@@ -4,6 +4,7 @@
 - Add `MemoryBlossomCache`, for tests and ephemeral caches.
 - Export `sha256Hex`, so custom backends derive the same key as `put`.
 - Add `BlobDescriptor.toMap` and `BlobDescriptor.fromMap`, a lossless JSON-encodable round-trip for backends that persist descriptors. Unlike `toJson`, it keeps every holder and microsecond precision.
+- Lower the minimum Dart SDK from 3.11.5 to 3.8.0.
 - Fix `BoundedBlossomCache.put` evicting blobs before throwing `BlossomCacheOverflowException` when pinned blobs left too little room. It now checks first and leaves the cache unchanged, as documented.
 
 ## 0.5.1
